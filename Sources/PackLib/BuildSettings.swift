@@ -192,6 +192,16 @@ public enum BuildSystem: Sendable {
     case swiftBuild
 
     public static func `default`() async throws -> Self {
+        if let override = ProcessInfo.processInfo.environment["XTOOL_BUILD_SYSTEM"]?.lowercased() {
+            switch override {
+            case "native", "swiftpm":
+                return .swiftPM
+            case "swiftbuild":
+                return .swiftBuild
+            default:
+                break
+            }
+        }
         if try await SwiftVersion.current.supportsSwiftBuild {
             return .swiftBuild
         } else {
