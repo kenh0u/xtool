@@ -24,6 +24,7 @@ public struct DarwinSDK {
         }
 
         deinit {
+            DarwinSDK.makeUserWritable(url)
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -92,6 +93,7 @@ public struct DarwinSDK {
         try FileManager.default.createDirectory(at: sdksDirectory, withIntermediateDirectories: true)
         let bundle = sdksDirectory.appendingPathComponent("darwin.artifactbundle.tmp", isDirectory: true)
         if FileManager.default.fileExists(atPath: bundle.path) {
+            makeUserWritable(bundle)
             try FileManager.default.removeItem(at: bundle)
         }
         return TemporaryBundle(url: bundle)
@@ -118,6 +120,37 @@ public struct DarwinSDK {
         let hostInclude = hostClangResources.appending(path: "include")
         let sdkInclude = sdk.appending(path: "Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/clang/include")
         try await FileManager.default.copyItem(at: hostInclude, to: sdkInclude, preserveOwner: false)
+        makeUserWritable(sdkInclude)
+    }
+
+    /// Ensures directories and files under `root` have owner write permission so
+    /// subsequent `removeItem` calls succeed on Linux when host files were copied
+    /// from read-only stores (e.g. `/nix/store`).
+    private static func makeUserWritable(_ root: URL) {
+        let fm = FileManager.default
+        func addOwnerWrite(_ url: URL) {
+            guard let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey]),
+                  values.isSymbolicLink != true,
+                  let attrs = try? fm.attributesOfItem(atPath: url.path),
+                  let perms = attrs[.posixPermissions] as? NSNumber else {
+                return
+            }
+            let mode = perms.uint16Value
+            if (mode & 0o200) == 0 {
+                try? fm.setAttributes([.posixPermissions: mode | 0o200], ofItemAtPath: url.path)
+            }
+        }
+
+        addOwnerWrite(root)
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isSymbolicLinkKey]
+        ) else {
+            return
+        }
+        for case let item as URL in enumerator {
+            addOwnerWrite(item)
+        }
     }
 
     public static func current() throws -> DarwinSDK? {
@@ -127,6 +160,7 @@ public struct DarwinSDK {
     }
 
     public func remove() throws {
+        Self.makeUserWritable(bundle)
         try FileManager.default.removeItem(at: bundle)
     }
 }
