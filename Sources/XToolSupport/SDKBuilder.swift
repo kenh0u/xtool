@@ -135,13 +135,13 @@ struct SDKBuilder {
         let iPhoneOSSDK = try sdk(platform: "iPhoneOS", prefix: "iPhoneOS")
         let iPhoneSimSDK = try sdk(platform: "iPhoneSimulator", prefix: "iPhoneSimulator")
         let macOSSDK = try sdk(platform: "MacOSX", prefix: "MacOSX")
+        let watchOSSDK = try? sdk(platform: "WatchOS", prefix: "WatchOS")
 
-        d.out.print("""
-        - \(iPhoneOSSDK)
-        - \(iPhoneSimSDK)
-        - \(macOSSDK)
-        """)
-
+        var sdkList = [iPhoneOSSDK, iPhoneSimSDK, macOSSDK]
+        if let watchOSSDK {
+            sdkList.append(watchOSSDK)
+        }
+        d.out.print(sdkList.map { "- \($0)" }.joined(separator: "\n"))
         d.out.print("[Writing metadata]")
         try """
         {
@@ -213,15 +213,20 @@ struct SDKBuilder {
             encoding: .utf8
         )
 
+        var targetTriples: [String: SDKDefinition.Triple] = [
+            "arm64-apple-ios": triple(platform: "iPhoneOS", sdk: iPhoneOSSDK),
+            "arm64-apple-ios-simulator": triple(platform: "iPhoneSimulator", sdk: iPhoneSimSDK),
+            "x86_64-apple-ios-simulator": triple(platform: "iPhoneSimulator", sdk: iPhoneSimSDK),
+            "arm64-apple-macosx": triple(platform: "MacOSX", sdk: macOSSDK),
+            "x86_64-apple-macosx": triple(platform: "MacOSX", sdk: macOSSDK),
+        ]
+        if let watchOSSDK {
+            targetTriples["arm64-apple-watchos"] = triple(platform: "WatchOS", sdk: watchOSSDK)
+        }
+
         let sdkDefinition = SDKDefinition(
             schemaVersion: "4.0",
-            targetTriples: [
-                "arm64-apple-ios": triple(platform: "iPhoneOS", sdk: iPhoneOSSDK),
-                "arm64-apple-ios-simulator": triple(platform: "iPhoneSimulator", sdk: iPhoneSimSDK),
-                "x86_64-apple-ios-simulator": triple(platform: "iPhoneSimulator", sdk: iPhoneSimSDK),
-                "arm64-apple-macosx": triple(platform: "MacOSX", sdk: macOSSDK),
-                "x86_64-apple-macosx": triple(platform: "MacOSX", sdk: macOSSDK),
-            ]
+            targetTriples: targetTriples
         )
 
         let encoder = JSONEncoder()
@@ -598,12 +603,12 @@ struct SDKBuilder {
 
         d.out.print("[Finalizing SDKs]")
 
-        for platform in ["iPhoneOS", "MacOSX", "iPhoneSimulator"] {
+        for platform in ["iPhoneOS", "MacOSX", "iPhoneSimulator", "WatchOS"] {
             let lib = "../../../../../Library"
             let platformDir = dev.appending(path: "Platforms/\(platform).platform")
+            guard FileManager.default.fileExists(atPath: platformDir.path) else { continue }
 
             try patchPlatformManifest(path: platformDir.appending(path: "Info.plist"))
-
             /*
              XCTest and Testing.framework are located in *.platform/Developer/{Library/Frameworks,usr/lib} rather than inside
              the SDK. These search paths are explicitly included when building tests, which presumably ensures that normal
@@ -863,7 +868,7 @@ struct SDKEntry {
             E("swift_static"),
             E("clang"),
         ]),
-        E("Platforms", ["iPhoneOS", "MacOSX", "iPhoneSimulator"].map {
+        E("Platforms", ["iPhoneOS", "MacOSX", "iPhoneSimulator", "WatchOS"].map {
             E("\($0).platform", [
                 E("Info.plist"),
                 E("Developer", [
